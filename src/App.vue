@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useGame } from './stores/game'
 import { MAX_GUESSES, WORD_LEN, type Mark } from './game/logic'
+import { dayLabel, todayKey } from './game/words'
 
 const g = useGame()
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
@@ -93,6 +94,7 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
           />
           <button class="btn" :disabled="!canJoin" @click="join">Entra</button>
         </div>
+        <p class="small">Parola del {{ dayLabel(todayKey()) }}</p>
         <p v-if="g.busy" class="small">Connessione in corso…</p>
       </template>
     </section>
@@ -142,7 +144,7 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
           <h2>Perso</h2>
           <p>La parola era <strong>{{ g.game.solution.toUpperCase() }}</strong>.</p>
         </template>
-        <p class="small">Prossima parola domani.</p>
+        <p class="small">Parola del {{ dayLabel(g.game.date) }}. Prossima parola domani.</p>
       </div>
 
       <div class="keyboard">
