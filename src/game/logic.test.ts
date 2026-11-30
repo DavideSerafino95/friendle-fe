@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { applyIntent, endReveal, newGame, score, type GameState } from './logic'
+
+const any = () => true
+const H = 'hit', N = 'near', M = 'miss'
+
+describe('score', () => {
+  it('marks repeated letters only as many times as they appear in the solution', () => {
+    // solution abide has one e: the first e is near, the second is miss
+    expect(score('speed', 'abide')).toEqual([M, M, N, M, N])
+  })
+
+  it('hits win over near for duplicates', () => {
+    expect(score('geese', 'crane')).toEqual([M, M, M, M, H])
+  })
+
+  it('handles double letters in the solution', () => {
+    // llama has two l's, so both l's in hello are near
+    expect(score('hello', 'llama')).toEqual([M, M, N, N, M])
+  })
+
+  it('all hits on a correct guess', () => {
+    expect(score('crane', 'crane')).toEqual([H, H, H, H, H])
+  })
+})
+
+describe('applyIntent', () => {
+  const base = (): GameState => newGame('2026-11-30', 'crane', 'ann', 'red', 'p1')
+
+  it('sanitizes drafts to lowercase letters, max 5', () => {
+    const { state } = applyIntent(base(), 'p1', { t: 'draft', letters: 'Cr-a1nes' }, any)
+    expect(state.players[0].draft).toBe('crane')
+  })
+
+  it('invalid word shakes without consuming the attempt', () => {
+    const { state, invalid } = applyIntent(base(), 'p1', { t: 'submit', word: 'xxxxx' }, () => false)
+    expect(invalid).toBe(true)
+    expect(state.guesses).toHaveLength(0)
+    expect(state.revealing).toBe(false)
+  })
+
+  it('valid submit uses the attempt for everyone, clears drafts, starts reveal', () => {
+    let s = applyIntent(base(), 'p1', { t: 'join', nick: 'bob', color: 'blue' }, any).state
+    s = applyIntent(s, 'p1', { t: 'draft', letters: 'cra' }, any).state
+    s = applyIntent(s, 'p2', { t: 'draft', letters: 'slate' }, any).state
+    const r = applyIntent(s, 'p1', { t: 'submit', word: 'slate' }, any)
+    expect(r.state.guesses).toHaveLength(1)
+    expect(r.state.guesses[0].by).toBe('p1')
+    expect(r.state.revealing).toBe(true)
+    expect(r.state.players.every((p) => p.draft === '')).toBe(true)
+  })
+
+  it('ignores a second submit while revealing', () => {
+    const first = applyIntent(base(), 'p1', { t: 'submit', word: 'slate' }, any).state
+    const second = applyIntent(first, 'p1', { t: 'submit', word: 'trace' }, any)
+    expect(second.state.guesses).toHaveLength(1)
+    expect(second.invalid).toBe(false)
+  })
+
+  it('wins on the solution and ends the game', () => {
+    const s = applyIntent(base(), 'p1', { t: 'submit', word: 'crane' }, any).state
+    expect(s.status).toBe('won')
+  })
+
+  it('loses after six attempts', () => {
+    let s = base()
+    for (const w of ['slate', 'trace', 'adieu', 'audio', 'piano', 'pilot']) {
+      s = endReveal(applyIntent(s, 'p1', { t: 'submit', word: w }, any).state)
+    }
+    expect(s.guesses).toHaveLength(6)
+    expect(s.status).toBe('lost')
+  })
+
+  it('join is idempotent and allowed mid-game', () => {
+    const s = applyIntent(base(), 'p2', { t: 'join', nick: 'bob', color: 'blue' }, any).state
+    const again = applyIntent(s, 'p2', { t: 'join', nick: 'bob', color: 'blue' }, any).state
+    expect(again.players.map((p) => p.id)).toEqual(['p1', 'p2'])
+  })
+})

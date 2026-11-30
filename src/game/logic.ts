@@ -1,0 +1,103 @@
+export const WORD_LEN = 5
+export const MAX_GUESSES = 6
+
+export type Mark = 'hit' | 'near' | 'miss'
+
+export interface Guess {
+  word: string
+  by: string
+  marks: Mark[]
+}
+
+export interface Player {
+  id: string
+  nick: string
+  color: string
+  draft: string
+}
+
+export interface GameState {
+  date: string
+  solution: string
+  players: Player[]
+  guesses: Guess[]
+  revealing: boolean
+  status: 'playing' | 'won' | 'lost'
+}
+
+export type Intent =
+  | { t: 'join'; nick: string; color: string }
+  | { t: 'draft'; letters: string }
+  | { t: 'submit'; word: string }
+
+// Standard Wordle scoring: exact hits first, then near marks limited by the remaining count of each letter.
+export function score(guess: string, solution: string): Mark[] {
+  const marks: Mark[] = Array.from(guess, () => 'miss')
+  const left: Record<string, number> = {}
+  for (let i = 0; i < guess.length; i++) {
+    if (guess[i] === solution[i]) marks[i] = 'hit'
+    else left[solution[i]] = (left[solution[i]] ?? 0) + 1
+  }
+  for (let i = 0; i < guess.length; i++) {
+    if (marks[i] === 'hit') continue
+    if ((left[guess[i]] ?? 0) > 0) {
+      marks[i] = 'near'
+      left[guess[i]]--
+    }
+  }
+  return marks
+}
+
+export function newGame(date: string, solution: string, nick: string, color: string, id: string): GameState {
+  return {
+    date,
+    solution,
+    players: [{ id, nick, color, draft: '' }],
+    guesses: [],
+    revealing: false,
+    status: 'playing',
+  }
+}
+
+// Pure: the host and every client run this same function. `by` is the player id.
+export function applyIntent(
+  s: GameState,
+  by: string,
+  intent: Intent,
+  isValid: (word: string) => boolean,
+): { state: GameState; invalid: boolean } {
+  if (intent.t === 'join') {
+    if (s.players.some((p) => p.id === by)) return { state: s, invalid: false }
+    const player: Player = { id: by, nick: intent.nick, color: intent.color, draft: '' }
+    return { state: { ...s, players: [...s.players, player] }, invalid: false }
+  }
+
+  if (s.revealing || s.status !== 'playing') return { state: s, invalid: false }
+
+  if (intent.t === 'draft') {
+    const letters = intent.letters.toLowerCase().replace(/[^a-z]/g, '').slice(0, WORD_LEN)
+    const players = s.players.map((p) => (p.id === by ? { ...p, draft: letters } : p))
+    return { state: { ...s, players }, invalid: false }
+  }
+
+  const word = intent.word.toLowerCase().replace(/[^a-z]/g, '')
+  if (word.length !== WORD_LEN || !isValid(word)) return { state: s, invalid: true }
+
+  const guesses = [...s.guesses, { word, by, marks: score(word, s.solution) }]
+  const won = word === s.solution
+  const status = won ? 'won' : guesses.length >= MAX_GUESSES ? 'lost' : 'playing'
+  return {
+    state: {
+      ...s,
+      guesses,
+      revealing: true,
+      status,
+      players: s.players.map((p) => ({ ...p, draft: '' })),
+    },
+    invalid: false,
+  }
+}
+
+export function endReveal(s: GameState): GameState {
+  return s.revealing ? { ...s, revealing: false } : s
+}
