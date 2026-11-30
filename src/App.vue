@@ -5,6 +5,7 @@ import { MAX_GUESSES, WORD_LEN, type Mark } from './game/logic'
 
 const g = useGame()
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+const markLabel = { hit: 'corretta', near: 'presente', miss: 'assente' } as const
 const nick = ref(localStorage.getItem('friendle-nick') ?? '')
 const codeInput = ref('')
 
@@ -35,6 +36,8 @@ function join() {
 
 function onKeydown(e: KeyboardEvent) {
   if (!g.game || e.ctrlKey || e.metaKey || e.altKey) return
+  // a focused on-screen button already turns Enter into a click: skip it here, or Enter would fire twice
+  if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return
   if (e.key === 'Enter' || e.key === 'Backspace') g.press(e.key)
   else if (/^[a-zA-Z]$/.test(e.key)) g.press(e.key.toLowerCase())
 }
@@ -111,6 +114,7 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
             :key="c"
             class="tile"
             :class="row.marks[c]"
+            :aria-label="row.marks[c] ? `${ch} ${markLabel[row.marks[c]]}` : undefined"
             :style="{ '--d': `${c * 0.3}s`, '--c': row.marks[c] ? `var(--${row.marks[c]})` : '#fff' }"
             :data-reveal="row.revealing ? '' : undefined"
           >
@@ -140,13 +144,9 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
         <p class="small">Prossima parola domani.</p>
       </div>
 
-      <div class="players small">
-        <span v-for="p in g.game.players" :key="p.id" class="chip" :style="{ '--pc': p.color }">{{ p.nick }}</span>
-      </div>
-
       <div class="keyboard">
         <div v-for="(line, li) in KEYS" :key="li" class="kb-line">
-          <button v-if="li === 2" class="key wide" :disabled="finished" @click="g.press('Enter')">INVIO</button>
+          <button v-if="li === 2" class="key wide" :disabled="finished" aria-label="Invio" @click="g.press('Enter')">INVIO</button>
           <button
             v-for="k in line"
             :key="k"
@@ -157,7 +157,7 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
           >
             {{ k }}
           </button>
-          <button v-if="li === 2" class="key wide" :disabled="finished" @click="g.press('Backspace')">⌫</button>
+          <button v-if="li === 2" class="key wide" :disabled="finished" aria-label="Cancella" @click="g.press('Backspace')">⌫</button>
         </div>
       </div>
     </template>
@@ -166,19 +166,23 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
 
 <style scoped>
 main {
+  /* sizes follow the screen height too, so the keyboard stays on screen on short phones */
+  --tile: min(13vw, 58px, 7vh);
+  --draft-tile: min(9vw, 36px, 3.8vh);
+  --key: min(52px, 6vh);
   max-width: 480px;
   margin: 0 auto;
-  padding: 12px 16px;
+  padding: 8px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   min-height: 100vh;
   box-sizing: border-box;
 }
 h1 {
   font-family: 'Bangers', Impact, sans-serif;
-  font-size: 2.6rem;
+  font-size: clamp(1.4rem, 4.2vh, 2.6rem);
   letter-spacing: 2px;
   margin: 0;
   text-shadow: 3px 3px 0 #000;
@@ -253,7 +257,7 @@ h2 {
 .board {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .row,
 .draft-tiles {
@@ -262,7 +266,7 @@ h2 {
   justify-content: center;
 }
 .tile {
-  width: min(13vw, 58px);
+  width: var(--tile);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
@@ -276,8 +280,18 @@ h2 {
 .tile.draft {
   background: #fff;
 }
+.draft-tiles .tile {
+  width: var(--draft-tile);
+  font-size: calc(var(--draft-tile) * 0.5);
+}
 .tile[data-reveal] {
   animation: flip 0.5s var(--d) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile[data-reveal],
+  .shake-anim {
+    animation: none;
+  }
 }
 .drafts {
   display: flex;
@@ -290,19 +304,12 @@ h2 {
   align-items: center;
   gap: 8px;
 }
-.nick,
-.chip {
+.nick {
   font-weight: 700;
   border: 2px solid #000;
   background: var(--pc);
   padding: 0 6px;
   box-shadow: 2px 2px 0 #000;
-}
-.players {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  justify-content: center;
 }
 .end {
   text-align: center;
@@ -323,7 +330,7 @@ h2 {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
 }
 .kb-line {
@@ -335,7 +342,7 @@ h2 {
 .key {
   flex: 1 1 0;
   max-width: 44px;
-  height: 52px;
+  height: var(--key);
   border: 3px solid #000;
   background: #fff;
   box-shadow: 2px 2px 0 #000;
