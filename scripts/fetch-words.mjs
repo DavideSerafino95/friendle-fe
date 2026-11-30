@@ -1,8 +1,9 @@
 // Fills public/words.json with the NYT solution for yesterday, today and tomorrow (UTC dates).
 // The browser cannot call the NYT endpoint (no CORS header), so this runs in the deploy Action.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 
 const OUT = new URL('../public/words.json', import.meta.url)
+mkdirSync(new URL('../public/', import.meta.url), { recursive: true }) // public/ is not tracked in git, so a fresh checkout lacks it
 const day = (offset) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10)
 
 const words = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : {}
