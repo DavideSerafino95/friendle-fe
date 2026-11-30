@@ -6,6 +6,7 @@ import { parseIntent, parseMsg, type Msg } from './protocol'
 export const HOST_ID = 'host'
 const PREFIX = 'friendle-' // the host registers friendle-<CODE>, clients connect to it
 const REVEAL_MS = 5 * 300 + 400 // keep in step with the flip animation in App.vue
+const CLOSE_WAIT_MS = 1000 // longest the host waits for the clients' 'bye' before it destroys its peer
 
 export interface Session {
   dispatch(intent: Intent): void
@@ -27,6 +28,18 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
     let timer: ReturnType<typeof setTimeout> | undefined
     let opened = false
     let closed = false // after close() nothing may publish: the store has already let go of this game
+    let waiting: Set<DataConnection> | undefined // clients that have not yet answered 'end' with 'bye'
+    let destroyed = false
+    const finish = () => {
+      if (destroyed) return
+      destroyed = true
+      peer.destroy()
+    }
+    // a client has answered 'end' (or dropped): once all have, the host can destroy its peer
+    const answered = (conn: DataConnection) => {
+      waiting?.delete(conn)
+      if (waiting?.size === 0) finish()
+    }
 
     const isValid = (w: string) => w === state.solution || isDictionaryWord(w)
 
@@ -59,11 +72,13 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
     const session: Session = {
       dispatch: (intent) => apply(HOST_ID, intent),
       close: () => {
+        if (closed) return
         closed = true
         clearTimeout(timer)
-        for (const c of conns.values()) if (c.open) c.send({ t: 'end' } satisfies Msg)
-        // shortcut: fixed delay so the 'end' message leaves before the socket closes; upgrade to an ack from each client
-        setTimeout(() => peer.destroy(), 300)
+        waiting = new Set([...conns.values()].filter((c) => c.open))
+        for (const c of waiting) c.send({ t: 'end' } satisfies Msg)
+        setTimeout(finish, CLOSE_WAIT_MS) // a client that never answers does not keep the room open
+        if (waiting.size === 0) finish()
       },
     }
 
@@ -76,6 +91,8 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
     })
     peer.on('connection', (conn) => {
       conn.on('data', (d) => {
+        if ((d as { t?: unknown } | null)?.t === 'bye') return answered(conn) // not a game intent
+        if (closed) return
         const intent = parseIntent(d)
         if (!intent) return
         const pid = pidOf.get(conn)
@@ -100,6 +117,7 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
         conn.send({ t: 'state', state } satisfies Msg) // the joiner gets the state even when the join changed nothing
       })
       conn.on('close', () => {
+        answered(conn)
         const pid = pidOf.get(conn)
         if (!pid) return // refused or never joined: nothing to drop
         pidOf.delete(conn)
@@ -144,7 +162,10 @@ export function joinGame(code: string, nick: string, pid: string, cb: ClientCall
         const msg = parseMsg(d)
         if (msg?.t === 'state') cb.onState(msg.state)
         else if (msg?.t === 'invalid') cb.onInvalid()
-        else if (msg?.t === 'end') end(true)
+        else if (msg?.t === 'end') {
+          conn?.send({ t: 'bye' }) // the host waits for this before it destroys its side
+          end(true)
+        }
         else if (msg?.t === 'full') {
           ended = true // the close that follows is not a lost connection
           cb.onFull()
