@@ -5,6 +5,7 @@ export type Msg =
   | { t: 'state'; state: GameState }
   | { t: 'invalid'; to: string } // shake for one player only
   | { t: 'end' } // the host left: the game is over for everyone
+  | { t: 'full' } // no seat for this join; the client closes its side
 
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
@@ -32,5 +33,6 @@ export function parseMsg(d: unknown): Msg | null {
   if (o.t === 'state' && typeof o.state === 'object' && o.state !== null) return o as unknown as Msg
   if (o.t === 'invalid') return { t: 'invalid', to: String(o.to ?? '') }
   if (o.t === 'end') return { t: 'end' }
+  if (o.t === 'full') return { t: 'full' }
   return null
 }

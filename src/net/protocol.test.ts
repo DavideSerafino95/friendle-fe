@@ -28,6 +28,7 @@ describe('parseIntent', () => {
 describe('parseMsg', () => {
   it('accepts state, invalid and end; rejects the rest', () => {
     expect(parseMsg({ t: 'end' })).toEqual({ t: 'end' })
+    expect(parseMsg({ t: 'full' })).toEqual({ t: 'full' })
     expect(parseMsg({ t: 'state', state: {} })?.t).toBe('state')
     expect(parseMsg({ t: 'state' })).toBeNull()
     expect(parseMsg({ t: 'hack' })).toBeNull()

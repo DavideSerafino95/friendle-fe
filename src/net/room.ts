@@ -35,15 +35,16 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
       for (const c of conns.values()) if (c.open) c.send({ t: 'state', state } satisfies Msg)
     }
 
-    function apply(by: string, intent: Intent) {
-      if (closed) return
+    // returns true when a join found no seat
+    function apply(by: string, intent: Intent): boolean {
+      if (closed) return false
       const before = state
       const r = applyIntent(state, by, intent, isValid)
       state = r.state
       if (r.invalid) {
         if (by === HOST_ID) cb.onInvalid()
         else conns.get(by)?.send({ t: 'invalid', to: by } satisfies Msg)
-        return
+        return false
       }
       if (state.revealing && !before.revealing) {
         timer = setTimeout(() => {
@@ -52,6 +53,7 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
         }, REVEAL_MS)
       }
       if (state !== before) publish()
+      return !!r.full
     }
 
     const session: Session = {
@@ -89,7 +91,12 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
         }
         pidOf.set(conn, intent.pid)
         conns.set(intent.pid, conn)
-        apply(intent.pid, intent)
+        if (apply(intent.pid, intent)) {
+          pidOf.delete(conn)
+          conns.delete(intent.pid)
+          conn.send({ t: 'full' } satisfies Msg) // the client closes its side
+          return
+        }
         conn.send({ t: 'state', state } satisfies Msg) // the joiner gets the state even when the join changed nothing
       })
       conn.on('close', () => {
@@ -107,6 +114,7 @@ export interface ClientCallbacks {
   onState(s: GameState): void
   onInvalid(): void
   onEnd(explicit: boolean): void // explicit: the host closed it; otherwise the connection dropped
+  onFull(): void // the game has four online players
 }
 
 // pid is this device's stable player id: the host seats it again after a reload.
@@ -137,6 +145,10 @@ export function joinGame(code: string, nick: string, pid: string, cb: ClientCall
         if (msg?.t === 'state') cb.onState(msg.state)
         else if (msg?.t === 'invalid') cb.onInvalid()
         else if (msg?.t === 'end') end(true)
+        else if (msg?.t === 'full') {
+          ended = true // the close that follows is not a lost connection
+          cb.onFull()
+        }
       })
       conn.on('close', () => end(false))
     })

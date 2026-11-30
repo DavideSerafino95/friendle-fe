@@ -71,10 +71,13 @@ describe('applyIntent', () => {
     expect(s.status).toBe('lost')
   })
 
-  it('caps the game at four players', () => {
+  it('caps the game at four players and flags the fifth join as full', () => {
     let s = base()
-    for (const id of ['p2', 'p3', 'p4', 'p5']) s = applyIntent(s, id, { t: 'join', nick: id, pid: id }, any).state
-    expect(s.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4'])
+    for (const id of ['p2', 'p3', 'p4']) s = applyIntent(s, id, { t: 'join', nick: id, pid: id }, any).state
+    const fifth = applyIntent(s, 'p5', { t: 'join', nick: 'p5', pid: 'p5' }, any)
+    expect(fifth.full).toBe(true)
+    expect(fifth.state.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4'])
+    expect(applyIntent(s, 'p2', { t: 'join', nick: 'p2', pid: 'p2' }, any).full).toBeFalsy() // a seated player is never full
   })
 
   it('join is idempotent and allowed mid-game', () => {

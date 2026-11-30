@@ -69,7 +69,7 @@ export function applyIntent(
   by: string,
   intent: Intent,
   isValid: (word: string) => boolean,
-): { state: GameState; invalid: boolean } {
+): { state: GameState; invalid: boolean; full?: boolean } {
   if (intent.t === 'join') {
     // a known player id comes back to its own seat and colour, with the nick it typed now
     if (s.players.some((p) => p.id === by)) {
@@ -81,7 +81,7 @@ export function applyIntent(
     if (s.players.length < MAX_PLAYERS) return { state: { ...s, players: [...s.players, player(COLORS[s.players.length])] }, invalid: false }
     // full: a new player takes the seat, and colour, of the first offline player
     const off = s.players.find((p) => !p.online)
-    if (!off) return { state: s, invalid: false }
+    if (!off) return { state: s, invalid: false, full: true }
     return { state: { ...s, players: s.players.map((p) => (p === off ? player(off.color) : p)) }, invalid: false }
   }
 

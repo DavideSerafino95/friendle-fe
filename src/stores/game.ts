@@ -112,6 +112,12 @@ export const useGame = defineStore('game', () => {
       onInvalid() {
         shakeTick.value++
       },
+      onFull() {
+        // not a finished game: the day is not used up and the seat is not saved
+        session?.close()
+        reset()
+        error.value = 'Partita piena.'
+      },
       onEnd(explicit: boolean) {
         if (explicit) {
           error.value = 'Il creatore ha chiuso la partita.'
