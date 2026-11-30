@@ -7,7 +7,7 @@ const g = useGame()
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 const markLabel = { hit: 'corretta', near: 'presente', miss: 'assente' } as const
 const nick = ref(localStorage.getItem('friendle-nick') ?? '')
-const codeInput = ref('')
+const codeInput = ref(g.seat?.code ?? '') // after a lost connection the code is already filled in
 
 onMounted(() => {
   g.resume()

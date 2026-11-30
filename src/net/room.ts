@@ -21,7 +21,8 @@ export interface HostCallbacks {
 export function hostGame(code: string, initial: GameState, cb: HostCallbacks): Promise<Session> {
   return new Promise((resolve, reject) => {
     const peer = new Peer(PREFIX + code)
-    const conns = new Map<string, DataConnection>()
+    const conns = new Map<string, DataConnection>() // player id -> its open connection
+    const pidOf = new Map<DataConnection, string>() // connection -> the player id it joined as
     let state = initial
     let timer: ReturnType<typeof setTimeout> | undefined
     let opened = false
@@ -72,17 +73,31 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
       if (!opened) reject(err) // e.g. unavailable-id: the caller picks another code
     })
     peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        conns.set(conn.peer, conn)
-        conn.send({ t: 'state', state } satisfies Msg)
-      })
       conn.on('data', (d) => {
         const intent = parseIntent(d)
-        if (intent) apply(conn.peer, intent)
+        if (!intent) return
+        const pid = pidOf.get(conn)
+        if (intent.t !== 'join') {
+          if (pid) apply(pid, intent) // only a seated connection may play
+          return
+        }
+        if (pid) return // one join per connection
+        // the same player id on a second tab or device is refused; the seated one keeps its place
+        if (conns.get(intent.pid)?.open) {
+          conn.close()
+          return
+        }
+        pidOf.set(conn, intent.pid)
+        conns.set(intent.pid, conn)
+        apply(intent.pid, intent)
+        conn.send({ t: 'state', state } satisfies Msg) // the joiner gets the state even when the join changed nothing
       })
       conn.on('close', () => {
-        conns.delete(conn.peer)
-        apply(conn.peer, { t: 'draft', letters: '' }) // no-op once closed // a player who drops does not keep a draft on screen
+        const pid = pidOf.get(conn)
+        if (!pid) return // refused or never joined: nothing to drop
+        pidOf.delete(conn)
+        conns.delete(pid)
+        apply(pid, { t: 'draft', letters: '' }) // no-op once closed // a player who drops does not keep a draft on screen
       })
     })
   })
@@ -94,7 +109,8 @@ export interface ClientCallbacks {
   onEnd(explicit: boolean): void // explicit: the host closed it; otherwise the connection dropped
 }
 
-export function joinGame(code: string, nick: string, cb: ClientCallbacks): Promise<{ id: string; session: Session }> {
+// pid is this device's stable player id: the host seats it again after a reload.
+export function joinGame(code: string, nick: string, pid: string, cb: ClientCallbacks): Promise<Session> {
   return new Promise((resolve, reject) => {
     const peer = new Peer()
     let conn: DataConnection | undefined
@@ -106,17 +122,14 @@ export function joinGame(code: string, nick: string, cb: ClientCallbacks): Promi
       cb.onEnd(explicit)
     }
 
-    peer.on('open', (id) => {
+    peer.on('open', () => {
       conn = peer.connect(PREFIX + code, { reliable: true })
       conn.on('open', () => {
         settled = true
-        conn!.send({ t: 'join', nick } satisfies Intent)
+        conn!.send({ t: 'join', nick, pid } satisfies Intent)
         resolve({
-          id,
-          session: {
-            dispatch: (intent) => conn?.open && conn.send(intent),
-            close: () => peer.destroy(),
-          },
+          dispatch: (intent) => conn?.open && conn.send(intent),
+          close: () => peer.destroy(),
         })
       })
       conn.on('data', (d) => {

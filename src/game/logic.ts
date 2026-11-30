@@ -28,7 +28,7 @@ export interface GameState {
 }
 
 export type Intent =
-  | { t: 'join'; nick: string }
+  | { t: 'join'; nick: string; pid: string }
   | { t: 'draft'; letters: string }
   | { t: 'submit'; word: string }
 
@@ -69,11 +69,18 @@ export function applyIntent(
   isValid: (word: string) => boolean,
 ): { state: GameState; invalid: boolean } {
   if (intent.t === 'join') {
-    if (s.players.some((p) => p.id === by) || s.players.length >= MAX_PLAYERS) return { state: s, invalid: false }
+    // a known player id comes back to its own seat and colour, with the nick it typed now
+    if (s.players.some((p) => p.id === by)) {
+      const players = s.players.map((p) => (p.id === by ? { ...p, nick: intent.nick } : p))
+      return { state: { ...s, players }, invalid: false }
+    }
+    if (s.players.length >= MAX_PLAYERS) return { state: s, invalid: false }
     const player: Player = { id: by, nick: intent.nick, color: COLORS[s.players.length], draft: '' }
     return { state: { ...s, players: [...s.players, player] }, invalid: false }
   }
 
+  // only seated players play: a connection that was refused a seat sends intents with an unknown id
+  if (!s.players.some((p) => p.id === by)) return { state: s, invalid: false }
   if (s.revealing || s.status !== 'playing') return { state: s, invalid: false }
 
   if (intent.t === 'draft') {

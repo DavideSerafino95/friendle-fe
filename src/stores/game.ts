@@ -7,6 +7,14 @@ import { newCode } from '../net/protocol'
 
 const HOST_KEY = 'friendle-host' // host's in-progress game, to resume after a reload
 const DONE_KEY = 'friendle-done' // date of the game this device already finished
+const SEAT_KEY = 'friendle-client' // this device's seat in a game it joined today, to come back to after a reload
+
+interface Seat {
+  date: string
+  code: string
+  nick: string
+  pid: string
+}
 
 function readStorage<T>(key: string): T | null {
   try {
@@ -35,8 +43,18 @@ export const useGame = defineStore('game', () => {
   const busy = ref(false)
   const shakeTick = ref(0) // bumps on each invalid submit for this device's player
   const blocked = ref(readStorage<string>(DONE_KEY) === todayKey()) // one game per day per device
+  const seat = ref(readSeat())
 
   let session: Session | undefined
+
+  function readSeat(): Seat | null {
+    const s = readStorage<Seat>(SEAT_KEY)
+    return s?.date === todayKey() ? s : null
+  }
+  function setSeat(v: Seat | null) {
+    seat.value = v
+    writeStorage(SEAT_KEY, v)
+  }
 
   function markDone() {
     writeStorage(DONE_KEY, todayKey())
@@ -84,7 +102,12 @@ export const useGame = defineStore('game', () => {
     return {
       onState(s: GameState) {
         receive(s)
-        if (s.status !== 'playing') markDone()
+        if (s.status !== 'playing') {
+          markDone()
+          setSeat(null)
+        } else if (seat.value?.code !== code.value) {
+          setSeat({ date: todayKey(), code: code.value, nick: s.players.find((p) => p.id === myId.value)?.nick ?? '', pid: myId.value })
+        }
       },
       onInvalid() {
         shakeTick.value++
@@ -93,6 +116,7 @@ export const useGame = defineStore('game', () => {
         if (explicit) {
           error.value = 'Il creatore ha chiuso la partita.'
           markDone()
+          setSeat(null)
         } else {
           error.value = 'Connessione persa. Rientra con il codice per riprendere.'
         }
@@ -147,9 +171,10 @@ export const useGame = defineStore('game', () => {
     busy.value = true
     error.value = ''
     try {
-      const { id, session: s } = await joinGame(c, nick, clientCb())
-      // the host's first state arrives right after the connection opens; attach with an empty placeholder
-      attach(s, c, 'client', id, newGame('', '', nick, id))
+      const pid = seat.value?.pid ?? crypto.randomUUID()
+      const s = await joinGame(c, nick, pid, clientCb())
+      // the host's first state arrives right after the join; attach with an empty placeholder
+      attach(s, c, 'client', pid, newGame('', '', nick, pid))
     } catch (e) {
       error.value = (e as { type?: string }).type === 'peer-unavailable' ? 'Partita non trovata.' : 'Impossibile entrare.'
     } finally {
@@ -167,6 +192,7 @@ export const useGame = defineStore('game', () => {
 
   function leave() {
     session?.close()
+    setSeat(null)
     reset()
   }
 
@@ -182,19 +208,22 @@ export const useGame = defineStore('game', () => {
     session.dispatch({ t: 'draft', letters: draft.value })
   }
 
-  // Resume the host's game after a reload, with the same code. Clients rejoin by code.
+  // Resume after a reload: the host takes its game back with the same code; a client rejoins with its seat.
   async function resume() {
     const saved = readStorage<{ date: string; code: string; state: GameState }>(HOST_KEY)
-    if (!saved || saved.date !== todayKey() || saved.state.status !== 'playing') return
-    try {
-      await startHost(endReveal(saved.state), saved.code)
-    } catch {
-      error.value = 'Impossibile riprendere la partita. Riprova tra poco.'
+    if (saved && saved.date === todayKey() && saved.state.status === 'playing') {
+      try {
+        await startHost(endReveal(saved.state), saved.code)
+      } catch {
+        error.value = 'Impossibile riprendere la partita. Riprova tra poco.'
+      }
+    } else if (seat.value) {
+      await join(seat.value.nick, seat.value.code)
     }
   }
 
   return {
-    game, role, code, myId, error, busy, shakeTick, blocked,
+    game, role, code, myId, seat, error, busy, shakeTick, blocked,
     create, join, resume, closeGame, leave, press,
   }
 })

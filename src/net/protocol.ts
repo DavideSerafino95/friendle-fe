@@ -16,9 +16,10 @@ export function newCode(): string {
 export function parseIntent(d: unknown): Intent | null {
   if (typeof d !== 'object' || d === null) return null
   const o = d as Record<string, unknown>
-  if (o.t === 'join' && typeof o.nick === 'string') {
+  if (o.t === 'join' && typeof o.nick === 'string' && typeof o.pid === 'string') {
     const nick = o.nick.trim().slice(0, 12)
-    return nick ? { t: 'join', nick } : null
+    const pid = o.pid
+    return nick && pid.length >= 1 && pid.length <= 36 ? { t: 'join', nick, pid } : null
   }
   if (o.t === 'draft' && typeof o.letters === 'string') return { t: 'draft', letters: o.letters.slice(0, 20) }
   if (o.t === 'submit' && typeof o.word === 'string') return { t: 'submit', word: o.word.slice(0, 20) }
