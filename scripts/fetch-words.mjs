@@ -16,4 +16,7 @@ for (const offset of [-1, 0, 1]) {
   words[print_date] = solution // key by NYT print date, which is the day the word belongs to
   console.log(print_date, solution)
 }
+// keep the window above plus the two days before it, so a local file does not grow forever (CI starts from an empty file)
+const cutoff = day(-3)
+for (const date of Object.keys(words)) if (date < cutoff) delete words[date]
 writeFileSync(OUT, JSON.stringify(words, null, 2) + '\n')
