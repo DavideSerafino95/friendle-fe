@@ -16,6 +16,7 @@ export interface Player {
   nick: string
   color: string
   draft: string
+  online: boolean
 }
 
 export interface GameState {
@@ -31,6 +32,7 @@ export type Intent =
   | { t: 'join'; nick: string; pid: string }
   | { t: 'draft'; letters: string }
   | { t: 'submit'; word: string }
+  | { t: 'leave' } // host only, when a connection drops: never accepted from a client
 
 // Standard Wordle scoring: exact hits first, then near marks limited by the remaining count of each letter.
 export function score(guess: string, solution: string): Mark[] {
@@ -54,7 +56,7 @@ export function newGame(date: string, solution: string, nick: string, id: string
   return {
     date,
     solution,
-    players: [{ id, nick, color: COLORS[0], draft: '' }],
+    players: [{ id, nick, color: COLORS[0], draft: '', online: true }],
     guesses: [],
     revealing: false,
     status: 'playing',
@@ -71,12 +73,21 @@ export function applyIntent(
   if (intent.t === 'join') {
     // a known player id comes back to its own seat and colour, with the nick it typed now
     if (s.players.some((p) => p.id === by)) {
-      const players = s.players.map((p) => (p.id === by ? { ...p, nick: intent.nick } : p))
+      const players = s.players.map((p) => (p.id === by ? { ...p, nick: intent.nick, online: true } : p))
       return { state: { ...s, players }, invalid: false }
     }
-    if (s.players.length >= MAX_PLAYERS) return { state: s, invalid: false }
-    const player: Player = { id: by, nick: intent.nick, color: COLORS[s.players.length], draft: '' }
-    return { state: { ...s, players: [...s.players, player] }, invalid: false }
+    const nick = intent.nick
+    const player = (color: string): Player => ({ id: by, nick, color, draft: '', online: true })
+    if (s.players.length < MAX_PLAYERS) return { state: { ...s, players: [...s.players, player(COLORS[s.players.length])] }, invalid: false }
+    // full: a new player takes the seat, and colour, of the first offline player
+    const off = s.players.find((p) => !p.online)
+    if (!off) return { state: s, invalid: false }
+    return { state: { ...s, players: s.players.map((p) => (p === off ? player(off.color) : p)) }, invalid: false }
+  }
+
+  if (intent.t === 'leave') {
+    const players = s.players.map((p) => (p.id === by ? { ...p, online: false, draft: '' } : p))
+    return { state: { ...s, players }, invalid: false }
   }
 
   // only seated players play: a connection that was refused a seat sends intents with an unknown id

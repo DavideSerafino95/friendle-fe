@@ -88,8 +88,27 @@ describe('applyIntent', () => {
     s = applyIntent(s, 'p3', { t: 'join', nick: 'cy', pid: 'p3' }, any).state
     const back = applyIntent(s, 'p2', { t: 'join', nick: 'bobby', pid: 'p2' }, any).state
     expect(back.players).toHaveLength(3)
-    expect(back.players[1]).toEqual({ id: 'p2', nick: 'bobby', color: back.players[1].color, draft: '' })
+    expect(back.players[1]).toEqual({ id: 'p2', nick: 'bobby', color: back.players[1].color, draft: '', online: true })
     expect(back.players[1].color).toBe(s.players[1].color)
+  })
+
+  it('a dropped player goes offline with no draft, and comes back online on rejoin', () => {
+    let s = applyIntent(base(), 'p2', { t: 'join', nick: 'bob', pid: 'p2' }, any).state
+    s = applyIntent(s, 'p2', { t: 'draft', letters: 'sl' }, any).state
+    s = applyIntent(s, 'p2', { t: 'leave' }, any).state
+    expect(s.players[1]).toMatchObject({ id: 'p2', online: false, draft: '' })
+    s = applyIntent(s, 'p2', { t: 'join', nick: 'bob', pid: 'p2' }, any).state
+    expect(s.players[1]).toMatchObject({ id: 'p2', online: true })
+  })
+
+  it('a fifth player takes the seat and colour of the first offline player', () => {
+    let s = base()
+    for (const id of ['p2', 'p3', 'p4']) s = applyIntent(s, id, { t: 'join', nick: id, pid: id }, any).state
+    const offColor = s.players[2].color
+    s = applyIntent(s, 'p3', { t: 'leave' }, any).state
+    s = applyIntent(s, 'p5', { t: 'join', nick: 'eve', pid: 'p5' }, any).state
+    expect(s.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p5', 'p4'])
+    expect(s.players[2]).toMatchObject({ nick: 'eve', color: offColor, online: true })
   })
 
   it('ignores intents from a player id that has no seat', () => {

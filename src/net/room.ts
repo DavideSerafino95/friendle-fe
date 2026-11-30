@@ -97,7 +97,7 @@ export function hostGame(code: string, initial: GameState, cb: HostCallbacks): P
         if (!pid) return // refused or never joined: nothing to drop
         pidOf.delete(conn)
         conns.delete(pid)
-        apply(pid, { t: 'draft', letters: '' }) // no-op once closed // a player who drops does not keep a draft on screen
+        apply(pid, { t: 'leave' }) // the seat stays, offline and with no draft; a rejoin brings it back
       })
     })
   })

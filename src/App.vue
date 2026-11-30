@@ -124,8 +124,9 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
       </div>
 
       <div v-if="!finished" class="drafts">
-        <div v-for="p in g.game.players" :key="p.id" class="draft-row" :style="{ '--pc': p.color }">
+        <div v-for="p in g.game.players" :key="p.id" class="draft-row" :class="{ off: !p.online }" :style="{ '--pc': p.color }">
           <span class="nick">{{ p.nick }}</span>
+          <span v-if="!p.online" class="small">offline</span>
           <span class="draft-tiles" :key="g.shakeTick" :class="{ 'shake-anim': g.shakeTick > 0 && p.id === g.myId }">
             <span v-for="c in WORD_LEN" :key="c" class="tile draft">{{ p.draft[c - 1] ?? '' }}</span>
           </span>
@@ -303,6 +304,9 @@ h2 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.draft-row.off {
+  opacity: 0.4;
 }
 .nick {
   font-weight: 700;
