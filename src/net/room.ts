@@ -1,0 +1,134 @@
+import Peer, { type DataConnection } from 'peerjs'
+import { applyIntent, endReveal, type GameState, type Intent } from '../game/logic'
+import { isDictionaryWord } from '../game/words'
+import { parseIntent, parseMsg, type Msg } from './protocol'
+
+export const HOST_ID = 'host'
+const PREFIX = 'friendle-' // the host registers friendle-<CODE>, clients connect to it
+const REVEAL_MS = 5 * 300 + 400 // keep in step with the flip animation in App.vue
+
+export interface Session {
+  dispatch(intent: Intent): void
+  close(): void
+}
+
+export interface HostCallbacks {
+  onState(s: GameState): void
+  onInvalid(): void
+}
+
+// Host is authoritative: it applies every intent (its own included) with applyIntent, then sends the full state.
+export function hostGame(code: string, initial: GameState, cb: HostCallbacks): Promise<Session> {
+  return new Promise((resolve, reject) => {
+    const peer = new Peer(PREFIX + code)
+    const conns = new Map<string, DataConnection>()
+    let state = initial
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let opened = false
+    let closed = false // after close() nothing may publish: the store has already let go of this game
+
+    const isValid = (w: string) => w === state.solution || isDictionaryWord(w)
+
+    function publish() {
+      cb.onState(state)
+      for (const c of conns.values()) if (c.open) c.send({ t: 'state', state } satisfies Msg)
+    }
+
+    function apply(by: string, intent: Intent) {
+      if (closed) return
+      const before = state
+      const r = applyIntent(state, by, intent, isValid)
+      state = r.state
+      if (r.invalid) {
+        if (by === HOST_ID) cb.onInvalid()
+        else conns.get(by)?.send({ t: 'invalid', to: by } satisfies Msg)
+        return
+      }
+      if (state.revealing && !before.revealing) {
+        timer = setTimeout(() => {
+          state = endReveal(state)
+          publish()
+        }, REVEAL_MS)
+      }
+      if (state !== before) publish()
+    }
+
+    const session: Session = {
+      dispatch: (intent) => apply(HOST_ID, intent),
+      close: () => {
+        closed = true
+        clearTimeout(timer)
+        for (const c of conns.values()) if (c.open) c.send({ t: 'end' } satisfies Msg)
+        // shortcut: fixed delay so the 'end' message leaves before the socket closes; upgrade to an ack from each client
+        setTimeout(() => peer.destroy(), 300)
+      },
+    }
+
+    peer.on('open', () => {
+      opened = true
+      resolve(session)
+    })
+    peer.on('error', (err) => {
+      if (!opened) reject(err) // e.g. unavailable-id: the caller picks another code
+    })
+    peer.on('connection', (conn) => {
+      conn.on('open', () => {
+        conns.set(conn.peer, conn)
+        conn.send({ t: 'state', state } satisfies Msg)
+      })
+      conn.on('data', (d) => {
+        const intent = parseIntent(d)
+        if (intent) apply(conn.peer, intent)
+      })
+      conn.on('close', () => {
+        conns.delete(conn.peer)
+        apply(conn.peer, { t: 'draft', letters: '' }) // no-op once closed // a player who drops does not keep a draft on screen
+      })
+    })
+  })
+}
+
+export interface ClientCallbacks {
+  onState(s: GameState): void
+  onInvalid(): void
+  onEnd(explicit: boolean): void // explicit: the host closed it; otherwise the connection dropped
+}
+
+export function joinGame(code: string, nick: string, cb: ClientCallbacks): Promise<{ id: string; session: Session }> {
+  return new Promise((resolve, reject) => {
+    const peer = new Peer()
+    let conn: DataConnection | undefined
+    let settled = false
+    let ended = false
+    const end = (explicit: boolean) => {
+      if (ended) return
+      ended = true
+      cb.onEnd(explicit)
+    }
+
+    peer.on('open', (id) => {
+      conn = peer.connect(PREFIX + code, { reliable: true })
+      conn.on('open', () => {
+        settled = true
+        conn!.send({ t: 'join', nick } satisfies Intent)
+        resolve({
+          id,
+          session: {
+            dispatch: (intent) => conn?.open && conn.send(intent),
+            close: () => peer.destroy(),
+          },
+        })
+      })
+      conn.on('data', (d) => {
+        const msg = parseMsg(d)
+        if (msg?.t === 'state') cb.onState(msg.state)
+        else if (msg?.t === 'invalid') cb.onInvalid()
+        else if (msg?.t === 'end') end(true)
+      })
+      conn.on('close', () => end(false))
+    })
+    peer.on('error', (err) => {
+      if (!settled) reject(err) // peer-unavailable: no such game
+    })
+  })
+}

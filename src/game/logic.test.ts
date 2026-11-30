@@ -25,7 +25,7 @@ describe('score', () => {
 })
 
 describe('applyIntent', () => {
-  const base = (): GameState => newGame('2026-11-30', 'crane', 'ann', 'red', 'p1')
+  const base = (): GameState => newGame('2026-11-30', 'crane', 'ann', 'p1')
 
   it('sanitizes drafts to lowercase letters, max 5', () => {
     const { state } = applyIntent(base(), 'p1', { t: 'draft', letters: 'Cr-a1nes' }, any)
@@ -40,7 +40,7 @@ describe('applyIntent', () => {
   })
 
   it('valid submit uses the attempt for everyone, clears drafts, starts reveal', () => {
-    let s = applyIntent(base(), 'p1', { t: 'join', nick: 'bob', color: 'blue' }, any).state
+    let s = applyIntent(base(), 'p1', { t: 'join', nick: 'bob' }, any).state
     s = applyIntent(s, 'p1', { t: 'draft', letters: 'cra' }, any).state
     s = applyIntent(s, 'p2', { t: 'draft', letters: 'slate' }, any).state
     const r = applyIntent(s, 'p1', { t: 'submit', word: 'slate' }, any)
@@ -71,9 +71,15 @@ describe('applyIntent', () => {
     expect(s.status).toBe('lost')
   })
 
+  it('caps the game at four players', () => {
+    let s = base()
+    for (const id of ['p2', 'p3', 'p4', 'p5']) s = applyIntent(s, id, { t: 'join', nick: id }, any).state
+    expect(s.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4'])
+  })
+
   it('join is idempotent and allowed mid-game', () => {
-    const s = applyIntent(base(), 'p2', { t: 'join', nick: 'bob', color: 'blue' }, any).state
-    const again = applyIntent(s, 'p2', { t: 'join', nick: 'bob', color: 'blue' }, any).state
+    const s = applyIntent(base(), 'p2', { t: 'join', nick: 'bob' }, any).state
+    const again = applyIntent(s, 'p2', { t: 'join', nick: 'bob' }, any).state
     expect(again.players.map((p) => p.id)).toEqual(['p1', 'p2'])
   })
 })

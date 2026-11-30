@@ -1,5 +1,7 @@
 export const WORD_LEN = 5
 export const MAX_GUESSES = 6
+export const MAX_PLAYERS = 4
+export const COLORS = ['#ffd23f', '#ff6b6b', '#4dabf7', '#69db7c']
 
 export type Mark = 'hit' | 'near' | 'miss'
 
@@ -26,7 +28,7 @@ export interface GameState {
 }
 
 export type Intent =
-  | { t: 'join'; nick: string; color: string }
+  | { t: 'join'; nick: string }
   | { t: 'draft'; letters: string }
   | { t: 'submit'; word: string }
 
@@ -48,11 +50,11 @@ export function score(guess: string, solution: string): Mark[] {
   return marks
 }
 
-export function newGame(date: string, solution: string, nick: string, color: string, id: string): GameState {
+export function newGame(date: string, solution: string, nick: string, id: string): GameState {
   return {
     date,
     solution,
-    players: [{ id, nick, color, draft: '' }],
+    players: [{ id, nick, color: COLORS[0], draft: '' }],
     guesses: [],
     revealing: false,
     status: 'playing',
@@ -67,8 +69,8 @@ export function applyIntent(
   isValid: (word: string) => boolean,
 ): { state: GameState; invalid: boolean } {
   if (intent.t === 'join') {
-    if (s.players.some((p) => p.id === by)) return { state: s, invalid: false }
-    const player: Player = { id: by, nick: intent.nick, color: intent.color, draft: '' }
+    if (s.players.some((p) => p.id === by) || s.players.length >= MAX_PLAYERS) return { state: s, invalid: false }
+    const player: Player = { id: by, nick: intent.nick, color: COLORS[s.players.length], draft: '' }
     return { state: { ...s, players: [...s.players, player] }, invalid: false }
   }
 

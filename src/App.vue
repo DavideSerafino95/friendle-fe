@@ -1,19 +1,40 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useGame } from './stores/game'
 import { MAX_GUESSES, WORD_LEN, type Mark } from './game/logic'
 
 const g = useGame()
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+const nick = ref(localStorage.getItem('friendle-nick') ?? '')
+const codeInput = ref('')
 
 onMounted(() => {
-  g.start()
+  g.resume()
   window.addEventListener('keydown', onKeydown)
 })
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
+const cleanNick = () => nick.value.trim().slice(0, 12)
+function saveNick() {
+  try {
+    localStorage.setItem('friendle-nick', cleanNick())
+  } catch {
+    // blocked storage: the nick is simply not remembered
+  }
+}
+const canCreate = computed(() => !!cleanNick() && !g.busy && !g.blocked)
+const canJoin = computed(() => canCreate.value && codeInput.value.trim().length === 6)
+function create() {
+  saveNick()
+  g.create(cleanNick())
+}
+function join() {
+  saveNick()
+  g.join(cleanNick(), codeInput.value)
+}
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (!g.game || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.key === 'Enter' || e.key === 'Backspace') g.press(e.key)
   else if (/^[a-zA-Z]$/.test(e.key)) g.press(e.key.toLowerCase())
 }
@@ -53,7 +74,36 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
 
     <p v-if="g.error" class="notice">{{ g.error }}</p>
 
-    <template v-else-if="g.game">
+    <section v-if="!g.game" class="lobby">
+      <p v-if="g.blocked" class="notice">Hai già giocato oggi. Torna domani.</p>
+      <template v-else>
+        <input v-model="nick" class="field" placeholder="Il tuo nickname" maxlength="12" :disabled="g.busy" />
+        <button class="btn" :disabled="!canCreate" @click="create">Crea partita</button>
+        <div class="join">
+          <input
+            v-model="codeInput"
+            class="field code"
+            placeholder="CODICE"
+            maxlength="6"
+            :disabled="g.busy"
+            @input="codeInput = codeInput.toUpperCase()"
+          />
+          <button class="btn" :disabled="!canJoin" @click="join">Entra</button>
+        </div>
+        <p v-if="g.busy" class="small">Connessione in corso…</p>
+      </template>
+    </section>
+
+    <template v-else>
+      <div v-if="g.role === 'host'" class="room">
+        <span>Codice partita: <strong class="code-big">{{ g.code }}</strong></span>
+        <button v-if="!finished" class="btn danger" @click="g.closeGame()">Chiudi partita</button>
+      </div>
+      <div v-else class="room">
+        <span>Partita <strong class="code-big">{{ g.code }}</strong></span>
+        <button v-if="!finished" class="btn" @click="g.leave()">Esci</button>
+      </div>
+
       <div class="board">
         <div v-for="(row, r) in rows" :key="r" class="row">
           <div
@@ -72,7 +122,7 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
       <div v-if="!finished" class="drafts">
         <div v-for="p in g.game.players" :key="p.id" class="draft-row" :style="{ '--pc': p.color }">
           <span class="nick">{{ p.nick }}</span>
-          <span class="draft-tiles" :key="g.shakeTick" :class="{ 'shake-anim': g.shakeTick > 0 && p.id === 'me' }">
+          <span class="draft-tiles" :key="g.shakeTick" :class="{ 'shake-anim': g.shakeTick > 0 && p.id === g.myId }">
             <span v-for="c in WORD_LEN" :key="c" class="tile draft">{{ p.draft[c - 1] ?? '' }}</span>
           </span>
         </div>
@@ -88,6 +138,10 @@ const finished = computed(() => !!g.game && g.game.status !== 'playing' && !g.ga
           <p>La parola era <strong>{{ g.game.solution.toUpperCase() }}</strong>.</p>
         </template>
         <p class="small">Prossima parola domani.</p>
+      </div>
+
+      <div class="players small">
+        <span v-for="p in g.game.players" :key="p.id" class="chip" :style="{ '--pc': p.color }">{{ p.nick }}</span>
       </div>
 
       <div class="keyboard">
@@ -139,6 +193,62 @@ h2 {
   box-shadow: 4px 4px 0 #000;
   background: #fff;
   padding: 12px;
+  margin: 0;
+  text-align: center;
+}
+.lobby,
+.join,
+.room {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.join {
+  flex-direction: row;
+  justify-content: center;
+}
+.room {
+  flex-direction: row;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 1rem;
+}
+.code-big {
+  font-family: 'Bangers', Impact, sans-serif;
+  font-size: 1.4rem;
+  letter-spacing: 3px;
+}
+.field {
+  font: 700 1.1rem 'Comic Neue', sans-serif;
+  border: 3px solid #000;
+  box-shadow: 3px 3px 0 #000;
+  padding: 8px 10px;
+  background: #fff;
+  width: min(260px, 80vw);
+  box-sizing: border-box;
+}
+.field.code {
+  width: 160px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+}
+.btn {
+  font: 700 1.1rem 'Bangers', Impact, sans-serif;
+  letter-spacing: 1px;
+  border: 3px solid #000;
+  box-shadow: 3px 3px 0 #000;
+  background: #ffd23f;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+.btn.danger {
+  background: #ff6b6b;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .board {
   display: flex;
@@ -180,12 +290,19 @@ h2 {
   align-items: center;
   gap: 8px;
 }
-.nick {
+.nick,
+.chip {
   font-weight: 700;
   border: 2px solid #000;
   background: var(--pc);
   padding: 0 6px;
   box-shadow: 2px 2px 0 #000;
+}
+.players {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 .end {
   text-align: center;
@@ -199,6 +316,7 @@ h2 {
 }
 .small {
   font-size: 0.9rem;
+  margin: 0;
 }
 .keyboard {
   margin-top: auto;
@@ -236,13 +354,13 @@ h2 {
 .key:disabled { opacity: 0.6; cursor: default; }
 .key:active { transform: translate(2px, 2px); box-shadow: none; }
 
+.shake-anim {
+  animation: shake 0.45s;
+}
 @keyframes flip {
   0% { transform: rotateX(0); background: #fff; }
   50% { transform: rotateX(90deg); background: #fff; }
   100% { transform: rotateX(0); background: var(--c); }
-}
-.shake-anim {
-  animation: shake 0.45s;
 }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
